@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>HELEN</title>
+<meta name="theme-color" content="#06080a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HELEN">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/helen-192.png">
+<link rel="icon" href="icons/helen-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="bg" aria-hidden="true"><div class="grid"></div><div class="scan"></div><div class="ring"></div></div>
+
+<header id="top">
+  <div class="brand"><span class="orb" id="orb"></span><div><b>HELEN</b><small id="brand-sub">MOBILE · ON-DEVICE</small></div></div>
+  <div class="strip">
+    <button class="pill" id="st-model" data-pane="setup"><i></i><span>MODEL</span><em>—</em></button>
+    <button class="pill" id="st-link" data-pane="setup"><i></i><span>LINK</span><em>—</em></button>
+    <button class="pill" id="st-vault" data-pane="vault"><i></i><span>VAULT</span><em>—</em></button>
+  </div>
+</header>
+
+<main id="main">
+  <section id="talk" class="panel pane on" data-pane="talk">
+    <div class="ph"><i>01</i><span>CONVERSATION</span><button class="link" id="new-chat">NEW</button></div>
+    <div id="chat" class="chat"></div>
+    <div id="thinking" class="thinking" hidden><span class="gauge"></span><span id="thinking-text">thinking…</span><button id="stop" type="button">STOP</button></div>
+  </section>
+
+  <section id="side" class="panel pane" data-pane="vault">
+    <div class="ph"><i>02</i><span>VAULT</span><em id="vault-count"></em></div>
+    <form id="search" class="row"><input id="q" placeholder="Search notes and memory…" autocomplete="off" enterkeyhint="search"><button type="submit">⌕</button></form>
+    <div id="results" class="list"></div>
+    <div class="ph sub"><i>03</i><span>USED FOR THE LAST ANSWER</span></div>
+    <div id="context" class="list"><p class="dim">Ask something; the memories and notes she read show here.</p></div>
+  </section>
+
+  <section id="setup" class="panel pane" data-pane="setup">
+    <div class="ph"><i>04</i><span>SYSTEMS</span></div>
+    <div class="block">
+      <h4>Model · runs on this phone</h4>
+      <div id="models" class="choices"></div>
+      <div class="bar" id="model-bar"><b></b></div>
+      <p class="dim" id="model-note">Downloads once over Wi-Fi, then works in airplane mode.</p>
+      <div class="row wrap"><button id="load-model" class="primary" type="button">Download &amp; start</button><button id="unload-model" type="button">Unload</button><button id="clear-model" type="button">Delete download</button></div>
+    </div>
+    <div class="block">
+      <h4>Vault sync · GitHub</h4>
+      <p class="dim">A fine-grained token for one repository, kept only on this phone.</p>
+      <div class="row"><input id="repo" placeholder="owner/repository" autocomplete="off" autocapitalize="off"></div>
+      <div class="row"><input id="token" type="password" placeholder="github_pat_…" autocomplete="off"><button id="save-token" type="button">Save</button></div>
+      <div class="row wrap"><button id="sync-now" class="primary" type="button">Sync now</button><button id="reindex" type="button">Rebuild search</button><button id="forget-token" type="button">Forget token</button></div>
+      <p class="dim" id="sync-status"></p>
+      <div id="sync-log" class="log"></div>
+    </div>
+    <div class="block">
+      <h4>You</h4>
+      <div class="row"><input id="name" placeholder="Your name" autocomplete="off"><button id="save-name" type="button">Save</button></div>
+      <p class="dim">Her character comes from <code>Helen/Persona.md</code> in the vault; edit that note to change her.</p>
+    </div>
+    <div class="block"><h4>Status</h4><pre id="diag" class="diag"></pre></div>
+  </section>
+</main>
+
+<form id="composer" autocomplete="off">
+  <div class="kinds"><button type="button" data-k="talk" class="on">Talk</button><button type="button" data-k="note">Note</button><button type="button" data-k="remember">Remember</button></div>
+  <div class="row"><textarea id="text" rows="1" placeholder="Talk to HELEN…" enterkeyhint="send"></textarea><button id="send" class="primary" type="submit" aria-label="Send">↑</button></div>
+</form>
+<nav id="dock"><button data-pane="talk" class="on" type="button">Talk</button><button data-pane="vault" type="button">Vault</button><button data-pane="setup" type="button">Systems</button></nav>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
