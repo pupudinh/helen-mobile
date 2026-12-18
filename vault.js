@@ -92,9 +92,10 @@ function indexNote(n) {
   index.len.set(n.path, toks.length || 1);
   for (const t of toks) { let m = index.tokens.get(t); if (!m) index.tokens.set(t, (m = new Map())); m.set(n.path, (m.get(n.path) || 0) + 1); }
 }
-function rebuildIndex() { index.tokens.clear(); index.len.clear(); for (const n of notes.values()) indexNote(n); let s = 0; for (const l of index.len.values()) s += l; index.avg = s / (index.len.size || 1); }
+function rebuildIndex() { index.tokens.clear(); index.len.clear(); for (const n of notes.values()) indexNote(n); }
 export function keyword(query, k = 20, filter = () => true) {
   const q = [...new Set(tokens(query))]; if (!q.length) return [];
+  let sum = 0; for (const l of index.len.values()) sum += l; index.avg = sum / (index.len.size || 1) || 1;   // notes arrive one at a time: the average is taken fresh
   const N = index.len.size || 1, scores = new Map();
   for (const t of q) {
     const m = index.tokens.get(t); if (!m) continue;
@@ -127,7 +128,13 @@ function chunksOf(n) {
   return out.length ? out : [title(n.path)];
 }
 /** Bring the vectors up to date with the notes, a few notes at a time so the UI stays alive. onProgress(done, total). */
-export async function reindex(onProgress = () => {}, { force = false } = {}) {
+let indexing = null, indexAgain = false;
+export function reindex(onProgress = () => {}, opts = {}) {   // one build at a time; a request during a build runs once more after it
+  if (indexing) { indexAgain = true; return indexing; }
+  indexing = _reindex(onProgress, opts).finally(() => { indexing = null; if (indexAgain) { indexAgain = false; reindex(onProgress, opts); } });
+  return indexing;
+}
+async function _reindex(onProgress = () => {}, { force = false } = {}) {
   const todo = [...notes.values()].filter((n) => n.text && !n.gone && n.path.endsWith('.md') && (force || vectors.get(n.path)?.hash !== hash(n.text)));
   embedState.total = todo.length; embedState.done = 0; embedState.error = '';
   if (!todo.length) { onProgress(0, 0); return 0; }

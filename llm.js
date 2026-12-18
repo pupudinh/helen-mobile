@@ -11,8 +11,10 @@ export const MODELS = [
 const CDN = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const FLAG = 'helen-model-active', CRASHES = 'helen-model-crashes';
 let webllm, engine;
-export const state = { id: localStorage.getItem('helen-model') || MODELS[0].id, ready: false, loading: false, progress: 0, text: '', generating: false };
+export const state = { id: localStorage.getItem('helen-model') || MODELS[0].id, ready: false, loading: false, progress: 0, text: '', generating: false, thought: 0 };
 
+// A deliberate reload (or closing the app) mid-generation is not a crash: Safari runs pagehide for those, never for a memory kill.
+addEventListener('pagehide', () => localStorage.removeItem(FLAG));
 export const crashes = () => { try { return JSON.parse(localStorage.getItem(CRASHES) || '{}'); } catch { return {}; } };
 export function bootCheck() {
   const was = localStorage.getItem(FLAG); if (!was) return null;
@@ -22,7 +24,9 @@ export function bootCheck() {
 export const smaller = (id) => MODELS[Math.min(MODELS.length - 1, MODELS.findIndex((m) => m.id === id) + 1)] || MODELS[MODELS.length - 1];
 export function choose(id) { state.id = id; localStorage.setItem('helen-model', id); }
 export async function lib() { return (webllm ||= await import(CDN)); }
-export async function hasCache(id) { try { return await (await lib()).hasModelInCache(id); } catch { return false; } }
+// Weights live in IndexedDB (not the Cache API): the same store on every browser, and what every check and delete below uses.
+const appConfig = async () => ({ ...(await lib()).prebuiltAppConfig, useIndexedDBCache: true });
+export async function hasCache(id) { try { return await (await lib()).hasModelInCache(id, await appConfig()); } catch { return false; } }
 
 export async function load(onProgress = () => {}) {
   if (state.ready && engine) return engine;
@@ -32,6 +36,7 @@ export async function load(onProgress = () => {}) {
   localStorage.setItem(FLAG, `${state.id}|load`);
   try {
     engine = await w.CreateMLCEngine(state.id, {
+      appConfig: await appConfig(),
       initProgressCallback: (p) => { state.progress = p.progress || 0; state.text = p.text || ''; onProgress(state); },
       logLevel: 'WARN',
     }, { context_window_size: 4096 });
@@ -40,22 +45,25 @@ export async function load(onProgress = () => {}) {
   return engine;
 }
 export async function unload() { if (engine) { try { await engine.unload(); } catch { /* fine */ } } engine = null; state.ready = false; }
-export async function deleteCache(id) { const w = await lib(); await unload(); await w.deleteModelAllInfoInCache(id); }
+export async function deleteCache(id) { const w = await lib(); await unload(); await w.deleteModelAllInfoInCache(id, await appConfig()); }
 
-/** Stream her reply. Qwen3's "thinking" is turned off (small model, phone), and a stray <think> block is dropped anyway. */
-export async function* chat(messages, { signal, maxTokens = 600 } = {}) {
+/** Stream her reply. Qwen3's "thinking" is asked off; whatever still arrives inside <think>…</think> is kept out of
+    the reply (the tags can be split across chunks, so the visible text is always derived from the whole raw text). */
+const visible = (raw) => raw.replace(/<think>[\s\S]*?<\/think>\s*/g, '').replace(/<think>[\s\S]*$/, '');
+export async function* chat(messages, { signal, maxTokens = 700 } = {}) {
   if (!engine) throw new Error('No model loaded.');
-  state.generating = true; localStorage.setItem(FLAG, `${state.id}|generate`);
+  state.generating = true; state.thought = 0; state.rawHead = ''; localStorage.setItem(FLAG, `${state.id}|generate`);
   try {
     const stream = await engine.chat.completions.create({ messages, stream: true, temperature: 0.6, top_p: 0.9, max_tokens: maxTokens, extra_body: { enable_thinking: false } });
-    let inThink = false;
+    let raw = '', sent = '';
     for await (const chunk of stream) {
       if (signal?.aborted) { try { await engine.interruptGenerate(); } catch { /* done */ } break; }
-      let d = chunk.choices?.[0]?.delta?.content || '';
+      const d = chunk.choices?.[0]?.delta?.content || '';
       if (!d) continue;
-      if (d.includes('<think>')) { inThink = true; d = d.split('<think>')[0]; }
-      if (inThink) { if (d.includes('</think>')) { inThink = false; d = d.split('</think>')[1] || ''; } else continue; }
-      if (d) yield d;
+      raw += d; if (!state.rawHead) state.rawHead = raw.slice(0, 80);
+      const vis = visible(raw); state.thought = raw.length - vis.length;
+      const delta = vis.slice(sent.length); sent = vis;
+      if (delta) yield delta;
     }
   } finally { state.generating = false; localStorage.removeItem(FLAG); }
 }

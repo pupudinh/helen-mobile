@@ -6,7 +6,7 @@ import * as llm from './llm.js';
 import { $, $$, esc, md, toast, ago } from './ui.js';
 
 const S = { name: localStorage.getItem('helen-name') || '', kind: 'talk', history: [], abort: null, pane: 'talk', syncTimer: null };
-const FALLBACK = `You are H.E.L.E.N. (Highly Evolved Learning & Execution Network), {name}'s own AI, running entirely on their phone. Warm, sharp, quietly witty; confident, never servile; plain words, concise. Memories and notes that match the question arrive in a <background> block after it: treat them as fact and never invent what they don't say. You cannot open apps, browse or send anything from here. To save something lasting end your reply with a line "REMEMBER: <one sentence>"; to save a note end with "NOTE: <title> :: <text>". Today is {today}.`;
+const FALLBACK = `You are H.E.L.E.N. (Highly Evolved Learning & Execution Network), {name}'s own AI, running entirely on their phone. Warm, sharp, quietly witty; confident, never servile; plain words, concise. Memories and notes that match the question arrive in a <background> block after it: treat them as fact and never invent what they don't say. You cannot open apps, browse or send anything from here. Answer first, always. Rarely, and only when {name} just told you something new about themselves or asked you to write something down, add one last line: "REMEMBER: <one sentence>" saves a memory, "NOTE: <title> :: <text>" saves a note; most replies have neither. Today is {today}.`;
 
 /* ---------- boot ---------- */
 async function init() {
@@ -49,6 +49,7 @@ function messages(text, ctx) {
   let system = persona();
   const rules = vault.standingInstructions();
   if (rules.length) system += '\n\nStanding instructions from the user:\n' + rules.map((r) => `- ${r}`).join('\n');
+  system += '\n/no_think';   // Qwen3: answer straight away; a small model on a phone has no time to deliberate
   const bg = [`Time: ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`];
   if (ctx.memories.length) bg.push('What you remember that may matter:\n' + ctx.memories.map((m) => `- ${vault.excerpt(m.path, 350).replace(/\s+/g, ' ')}`).join('\n'));
   if (ctx.notes.length) bg.push('From the notes:\n' + ctx.notes.map((m) => `- ${vault.title(m.path)}: ${vault.excerpt(m.path, 450).replace(/\s+/g, ' ')}`).join('\n'));
@@ -60,13 +61,17 @@ function showContext(ctx) {
   const items = [...ctx.memories.map((m) => ({ ...m, k: 'MEMORY' })), ...ctx.notes.map((m) => ({ ...m, k: 'NOTE' }))];
   $('#context').innerHTML = items.length ? items.map((m) => `<button type="button" class="item" data-path="${esc(m.path)}"><span class="k">${m.k} · ${(m.score * 100).toFixed(0)}%</span><b>${esc(vault.title(m.path))}</b><small>${esc(vault.excerpt(m.path, 140))}</small></button>`).join('') : '<p class="dim">Nothing in the vault matched; she answered from general knowledge.</p>';
 }
-async function saveFromReply(text) {
+// A small model offers to save things too eagerly, so a save line counts only when the user's own words asked for it:
+// a memory when they told her something about themselves, a note when they asked for one written down.
+const TOLD = /\b(remember|from now on|i am|i'm|i like|i love|i hate|i prefer|i have|i want|i need|i use|my [a-z]+ is|call me|i('| a)m)\b/i;
+const ASKED = /\b(note|notes|write|save|jot|draft|plan|list)\b/i;
+async function saveFromReply(text, asked = '') {
   const chips = [], keep = [];
   for (const line of text.split('\n')) {
     const r = /^\s*REMEMBER:\s*(.+)/i.exec(line), n = /^\s*NOTE:\s*([^:]+?)\s*::\s*(.+)/i.exec(line);
     try {
-      if (r) { const res = await vault.remember(r[1].trim()); chips.push(`remembered · ${vault.title(res.path)}`); continue; }
-      if (n) { const p = await vault.note(n[2].trim(), n[1].trim()); chips.push(`note · ${vault.title(p)}`); continue; }
+      if (r) { if (TOLD.test(asked)) { const res = await vault.remember(r[1].trim()); chips.push(`remembered · ${vault.title(res.path)}`); } continue; }
+      if (n) { if (ASKED.test(asked)) { const p = await vault.note(n[2].trim(), n[1].trim()); chips.push(`note · ${vault.title(p)}`); } continue; }
     } catch (e) { chips.push(`not saved: ${e.message}`); continue; }
     keep.push(line);
   }
@@ -84,11 +89,12 @@ async function ask(text) {
   const el = bubble('her', ''); let out = '';
   document.documentElement.classList.add('busy'); $('#thinking').hidden = false; $('#thinking-text').textContent = 'thinking…';
   S.abort = new AbortController();
+  const tick = setInterval(() => { if (!out) $('#thinking-text').textContent = llm.state.thought ? `thinking… ${llm.state.thought}` : 'thinking…'; }, 500);
   try {
     for await (const d of llm.chat(messages(text, ctx), { signal: S.abort.signal })) { out += d; el.innerHTML = md(out); $('#chat').scrollTop = $('#chat').scrollHeight; $('#thinking-text').textContent = `${out.length} chars…`; }
   } catch (e) { out = out || `(${e.message})`; }
-  finally { document.documentElement.classList.remove('busy'); $('#thinking').hidden = true; S.abort = null; }
-  const { text: shown, chips } = await saveFromReply(out);
+  finally { clearInterval(tick); document.documentElement.classList.remove('busy'); $('#thinking').hidden = true; S.abort = null; }
+  const { text: shown, chips } = await saveFromReply(out, text);
   el.remove(); bubble('her', shown || out, { chips });
   S.history.push({ role: 'assistant', content: shown || out }); await vault.chat.add({ role: 'assistant', text: shown || out, chips, at: Date.now() });
   renderPills();

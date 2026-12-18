@@ -5,7 +5,7 @@
    note deleted in the vault disappears from the phone only if the phone had not changed it; every such step is logged. */
 import * as vault from './vault.js';
 
-const API = 'https://api.github.com';
+const API = localStorage.getItem('helen-api') || 'https://api.github.com';   // a GitHub Enterprise address, or a local stand-in for tests
 const TEXT = /\.(md|base|canvas|json|yaml|yml|txt)$/i;
 export const cfg = {
   get repo() { return localStorage.getItem('helen-repo') || ''; }, set repo(v) { localStorage.setItem('helen-repo', v.trim()); },
@@ -67,6 +67,7 @@ export async function push(log) {
     const body = { message: `phone: ${l.path}`, content: b64(l.text), branch: cfg.branch, ...(l.sha ? { sha: l.sha } : {}) };
     try {
       const r = await gh(`/repos/${cfg.repo}/contents/${enc(l.path)}`, { method: 'PUT', body });
+      if (!/^[0-9a-f]{40}$/.test(r?.content?.sha || '')) throw new Error('no blob sha in the reply');   // stays dirty, tried again next time
       await vault.put({ ...l, sha: r.content.sha, dirty: false }); n++;
     } catch (e) {
       if (e.status === 409 || e.status === 422) {                       // changed in the vault since we last saw it
